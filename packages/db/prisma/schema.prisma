@@ -1,0 +1,770 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Plan {
+  STARTER
+  GROWTH
+  AGENCY
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  ANALYST
+  MEDIA_BUYER
+  VIEWER
+  CLIENT_VIEWER
+}
+
+enum Platform {
+  META
+  GOOGLE
+  TIKTOK
+  LINKEDIN
+  SHOPEE
+  TIKTOK_SHOP
+  X
+  PINTEREST
+  SNAPCHAT
+  DEMO
+}
+
+enum IntegrationAvailability {
+  AVAILABLE
+  APPROVAL_REQUIRED
+  REGION_LIMITED
+  PARTNER_DEPENDENT
+  NOT_AVAILABLE
+}
+
+enum IntegrationStatus {
+  PENDING
+  CONNECTING
+  CONNECTED
+  SYNCING
+  READY
+  ERROR
+  DISCONNECTED
+  NEEDS_RECONNECT
+}
+
+enum EntityType {
+  ACCOUNT
+  CAMPAIGN
+  AD_GROUP
+  AD
+  CREATIVE
+}
+
+enum SyncJobType {
+  ENTITIES
+  METRICS
+  CREATIVES
+  REFRESH_TOKEN
+  HEALTH_CHECK
+  BACKFILL
+  COMPETITOR
+  AGGREGATE
+  AI_INSIGHT
+  ALERT_EVALUATE
+  REPORT
+  INITIAL
+}
+
+enum SyncJobStatus {
+  QUEUED
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum InsightType {
+  PERFORMANCE_DROP
+  PERFORMANCE_GROWTH
+  ANOMALY
+  BUDGET_RISK
+  CREATIVE_FATIGUE
+  HIGH_PERFORMER
+  PLATFORM_SHIFT
+  CPA_SPIKE
+  ROAS_DROP
+  NO_CONVERSION_SPEND
+  TRACKING_ISSUE
+  COMPETITOR_NEW_CREATIVE
+  COMPETITOR_OFFER_CHANGE
+  DAILY_BRIEF
+}
+
+enum BudgetStatus {
+  ON_TRACK
+  UNDERSPEND
+  OVERSPEND
+  CRITICAL
+}
+
+enum HealthStatus {
+  HEALTHY
+  DEGRADED
+  AUTH_REQUIRED
+  RATE_LIMITED
+  FAILED
+  UNKNOWN
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+}
+
+model User {
+  id               String    @id @default(cuid())
+  name             String
+  email            String    @unique
+  passwordHash     String?
+  avatarUrl        String?
+  emailVerifiedAt  DateTime?
+  isPlatformAdmin  Boolean   @default(false)
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  memberships      WorkspaceMember[]
+  refreshTokens    RefreshToken[]
+  auditLogs        AuditLog[]
+  notifications    Notification[]
+  invited          Invitation[]      @relation("InvitedBy")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  ip        String?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Workspace {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  plan             Plan     @default(STARTER)
+  timezone         String   @default("Asia/Jakarta")
+  defaultCurrency  String   @default("IDR")
+  monthlyBudget    Decimal? @db.Decimal(18, 2)
+  logoUrl          String?
+  agencyMode       Boolean  @default(false)
+  retentionDays    Int      @default(365)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  members          WorkspaceMember[]
+  invitations      Invitation[]
+  companies        Company[]
+  integrations     Integration[]
+  alertRules       AlertRule[]
+  alerts           Alert[]
+  watchlists       CompetitorWatchlist[]
+  insights         AiInsight[]
+  chats            AiChat[]
+  metricDaily      MetricDaily[]
+  budgets          Budget[]
+  reports          ScheduledReport[]
+  notificationPref NotificationPreference[]
+  auditLogs        AuditLog[]
+  csvImports       CsvImport[]
+  landingPages     LandingPage[]
+  subscription     Subscription?
+  fxRates          FxRate[]
+}
+
+model WorkspaceMember {
+  id          String     @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        MemberRole @default(VIEWER)
+  createdAt   DateTime   @default(now())
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Invitation {
+  id          String     @id @default(cuid())
+  workspaceId String
+  email       String
+  role        MemberRole @default(VIEWER)
+  token       String     @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  invitedById String?
+  createdAt   DateTime   @default(now())
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy   User?      @relation("InvitedBy", fields: [invitedById], references: [id])
+
+  @@index([workspaceId, email])
+}
+
+model Company {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  industry    String?
+  country     String   @default("ID")
+  currency    String   @default("IDR")
+  timezone    String   @default("Asia/Jakarta")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brands      Brand[]
+  integrations Integration[]
+
+  @@index([workspaceId])
+}
+
+model Brand {
+  id        String   @id @default(cuid())
+  companyId String
+  name      String
+  domain    String?
+  logoUrl   String?
+  createdAt DateTime @default(now())
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+model Integration {
+  id                    String                   @id @default(cuid())
+  workspaceId           String
+  companyId             String?
+  platform              Platform
+  status                IntegrationStatus        @default(PENDING)
+  availabilityStatus    IntegrationAvailability  @default(AVAILABLE)
+  accessTokenEncrypted  String?
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  externalBusinessId    String?
+  metadataJson          Json?
+  lastSyncAt            DateTime?
+  lastSuccessAt         DateTime?
+  lastErrorAt           DateTime?
+  lastErrorCode         String?
+  lastErrorMessage      String?
+  healthStatus          HealthStatus             @default(UNKNOWN)
+  healthScore           Int                      @default(0)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  company     Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  adAccounts  AdAccount[]
+  syncJobs    SyncJob[]
+  snapshots   RawApiSnapshot[]
+
+  @@index([workspaceId, platform])
+}
+
+model AdAccount {
+  id            String      @id @default(cuid())
+  integrationId String
+  platform      Platform
+  externalId    String
+  name          String
+  currency      String      @default("IDR")
+  timezone      String      @default("Asia/Jakarta")
+  status        String      @default("ACTIVE")
+  metadataJson  Json?
+  selected      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  campaigns     Campaign[]
+  metrics       MetricDaily[]
+
+  @@unique([platform, externalId, integrationId])
+  @@index([integrationId])
+}
+
+model Campaign {
+  id             String     @id @default(cuid())
+  adAccountId    String
+  platform       Platform
+  externalId     String
+  name           String
+  objective      String?
+  status         String     @default("ACTIVE")
+  buyingType     String?
+  dailyBudget    Decimal?   @db.Decimal(18, 2)
+  lifetimeBudget Decimal?   @db.Decimal(18, 2)
+  startAt        DateTime?
+  endAt          DateTime?
+  rawJson        Json?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  adAccount      AdAccount  @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  adGroups       AdGroup[]
+  metrics        MetricDaily[]
+  changes        EntityChange[]
+
+  @@unique([adAccountId, externalId])
+  @@index([adAccountId, externalId])
+  @@index([platform, name])
+}
+
+model AdGroup {
+  id               String    @id @default(cuid())
+  campaignId       String
+  externalId       String
+  name             String
+  status           String    @default("ACTIVE")
+  optimizationGoal String?
+  bidStrategy      String?
+  budget           Decimal?  @db.Decimal(18, 2)
+  rawJson          Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  campaign         Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  ads              Ad[]
+  metrics          MetricDaily[]
+
+  @@unique([campaignId, externalId])
+  @@index([campaignId, externalId])
+}
+
+model Creative {
+  id              String   @id @default(cuid())
+  platform        Platform
+  workspaceId     String?
+  externalId      String
+  type            String?
+  title           String?
+  body            String?
+  cta             String?
+  mediaUrl        String?
+  thumbnailUrl    String?
+  destinationUrl  String?
+  durationSeconds Int?
+  metadataJson    Json?
+  createdAt       DateTime @default(now())
+  ads             Ad[]
+
+  @@unique([platform, externalId])
+}
+
+model Ad {
+  id              String     @id @default(cuid())
+  adGroupId       String
+  creativeId      String?
+  externalId      String
+  name            String
+  status          String     @default("ACTIVE")
+  landingPageUrl  String?
+  rawJson         Json?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  adGroup         AdGroup    @relation(fields: [adGroupId], references: [id], onDelete: Cascade)
+  creative        Creative?  @relation(fields: [creativeId], references: [id], onDelete: SetNull)
+  metrics         MetricDaily[]
+
+  @@unique([adGroupId, externalId])
+  @@index([adGroupId, externalId])
+}
+
+model MetricDaily {
+  id                            String     @id @default(cuid())
+  workspaceId                   String
+  platform                      Platform
+  adAccountId                   String?
+  campaignId                    String?
+  adGroupId                     String?
+  adId                          String?
+  entityType                    EntityType
+  entityId                      String
+  date                          DateTime   @db.Date
+  breakdownHash                 String     @default("none")
+  currency                      String     @default("IDR")
+  originalCurrency              String     @default("IDR")
+  originalSpend                 Decimal?   @db.Decimal(18, 6)
+  spend                         Decimal?   @db.Decimal(18, 6)
+  fxRate                        Decimal?   @db.Decimal(18, 8)
+  fxRateDate                    DateTime?
+  impressions                   Decimal?   @db.Decimal(20, 0)
+  reach                         Decimal?   @db.Decimal(20, 0)
+  frequency                     Decimal?   @db.Decimal(12, 4)
+  clicks                        Decimal?   @db.Decimal(20, 0)
+  linkClicks                    Decimal?   @db.Decimal(20, 0)
+  ctr                           Decimal?   @db.Decimal(12, 6)
+  cpc                           Decimal?   @db.Decimal(18, 6)
+  cpm                           Decimal?   @db.Decimal(18, 6)
+  conversions                   Decimal?   @db.Decimal(18, 4)
+  conversionValue               Decimal?   @db.Decimal(18, 6)
+  cpa                           Decimal?   @db.Decimal(18, 6)
+  roas                          Decimal?   @db.Decimal(12, 4)
+  leads                         Decimal?   @db.Decimal(18, 4)
+  purchases                     Decimal?   @db.Decimal(18, 4)
+  videoViews                    Decimal?   @db.Decimal(20, 0)
+  platformAttributedConversion  Decimal?   @db.Decimal(18, 4)
+  platformAttributedValue       Decimal?   @db.Decimal(18, 6)
+  crmConfirmedConversion        Decimal?   @db.Decimal(18, 4)
+  crmConfirmedRevenue           Decimal?   @db.Decimal(18, 6)
+  rawMetricsJson                Json?
+  attributionJson               Json?
+  sourceDate                    String?
+  sourceTimezone                String?
+  workspaceTimezone             String?
+  createdAt                     DateTime   @default(now())
+  updatedAt                     DateTime   @updatedAt
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  adAccount AdAccount? @relation(fields: [adAccountId], references: [id], onDelete: SetNull)
+  campaign  Campaign?  @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  adGroup   AdGroup?   @relation(fields: [adGroupId], references: [id], onDelete: SetNull)
+  ad        Ad?        @relation(fields: [adId], references: [id], onDelete: SetNull)
+
+  @@unique([platform, entityType, entityId, date, breakdownHash])
+  @@index([workspaceId, date])
+  @@index([platform, date])
+  @@index([campaignId, date])
+  @@index([adAccountId, date])
+  @@index([workspaceId, platform, date])
+}
+
+model MetricHourly {
+  id              String     @id @default(cuid())
+  workspaceId     String
+  platform        Platform
+  entityType      EntityType
+  entityId        String
+  datetimeHour    DateTime
+  spend           Decimal?   @db.Decimal(18, 6)
+  impressions     Decimal?   @db.Decimal(20, 0)
+  clicks          Decimal?   @db.Decimal(20, 0)
+  conversions     Decimal?   @db.Decimal(18, 4)
+  conversionValue Decimal?   @db.Decimal(18, 6)
+
+  @@unique([platform, entityType, entityId, datetimeHour])
+  @@index([workspaceId, datetimeHour])
+}
+
+model RawApiSnapshot {
+  id            String      @id @default(cuid())
+  integrationId String
+  endpoint      String
+  entityType    String?
+  entityId      String?
+  periodStart   DateTime?
+  periodEnd     DateTime?
+  payloadJson   Json
+  hash          String
+  retrievedAt   DateTime    @default(now())
+  expiresAt     DateTime?
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId, retrievedAt])
+}
+
+model SyncJob {
+  id               String        @id @default(cuid())
+  integrationId    String
+  type             SyncJobType
+  status           SyncJobStatus @default(QUEUED)
+  requestedFrom    DateTime?
+  requestedTo      DateTime?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  recordsReceived  Int           @default(0)
+  recordsInserted  Int           @default(0)
+  recordsUpdated   Int           @default(0)
+  errorCode        String?
+  errorMessage     String?
+  retryCount       Int           @default(0)
+  createdAt        DateTime      @default(now())
+  integration      Integration   @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId, createdAt])
+  @@index([status])
+}
+
+model AlertRule {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  name          String
+  scopeType     String   @default("WORKSPACE")
+  scopeId       String?
+  metric        String
+  operator      String
+  threshold     Decimal  @db.Decimal(18, 6)
+  window        String   @default("1d")
+  minimumSpend  Decimal? @db.Decimal(18, 2)
+  channelsJson  Json     @default("[\"in_app\"]")
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  alerts        Alert[]
+
+  @@index([workspaceId, enabled])
+}
+
+model Alert {
+  id              String        @id @default(cuid())
+  workspaceId     String
+  alertRuleId     String?
+  triggeredAt     DateTime      @default(now())
+  severity        AlertSeverity @default(WARNING)
+  title           String
+  message         String
+  contextJson     Json?
+  acknowledgedAt  DateTime?
+  createdAt       DateTime      @default(now())
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  alertRule       AlertRule?    @relation(fields: [alertRuleId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, triggeredAt])
+}
+
+model CompetitorWatchlist {
+  id                   String   @id @default(cuid())
+  workspaceId          String
+  platform             Platform
+  name                 String
+  advertiserExternalId String?
+  advertiserName       String
+  keyword              String?
+  country              String   @default("ID")
+  notes                String?
+  status               String   @default("ACTIVE")
+  createdAt            DateTime @default(now())
+  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  ads                  CompetitorAd[]
+
+  @@index([workspaceId, platform])
+}
+
+model CompetitorAd {
+  id             String               @id @default(cuid())
+  watchlistId    String
+  platform       Platform
+  externalId     String
+  advertiserName String?
+  title          String?
+  body           String?
+  cta            String?
+  creativeType   String?
+  creativeUrl    String?
+  snapshotUrl    String?
+  firstSeenAt    DateTime             @default(now())
+  lastSeenAt     DateTime             @default(now())
+  startAt        DateTime?
+  endAt          DateTime?
+  country        String?
+  metadataJson   Json?
+  watchlist      CompetitorWatchlist  @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@unique([watchlistId, externalId])
+}
+
+model LandingPage {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  url             String
+  title           String?
+  metaDescription String?
+  statusCode      Int?
+  screenshotUrl   String?
+  hash            String?
+  firstSeenAt     DateTime  @default(now())
+  lastSeenAt      DateTime  @default(now())
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, url])
+}
+
+model AiInsight {
+  id                 String      @id @default(cuid())
+  workspaceId        String
+  scope              String      @default("WORKSPACE")
+  periodStart        DateTime
+  periodEnd          DateTime
+  type               InsightType
+  severity           AlertSeverity @default(INFO)
+  title              String
+  summary            String
+  evidenceJson       Json?
+  recommendationJson Json?
+  model              String?
+  createdAt          DateTime    @default(now())
+  workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+model AiChat {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  title       String?
+  messages    Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model Budget {
+  id             String       @id @default(cuid())
+  workspaceId    String
+  scopeType      String
+  scopeId        String?
+  platform       Platform?
+  amount         Decimal      @db.Decimal(18, 2)
+  period         String       @default("MONTHLY")
+  currency       String       @default("IDR")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model ScheduledReport {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  name         String
+  cadence      String
+  recipients   Json
+  lastSentAt   DateTime?
+  enabled      Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model NotificationPreference {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  criticalOnly Boolean  @default(false)
+  warnings    Boolean   @default(true)
+  dailyDigest Boolean   @default(true)
+  weeklyReport Boolean  @default(true)
+  integrationErrors Boolean @default(true)
+  competitorUpdates Boolean @default(true)
+  channelsJson Json     @default("[\"in_app\",\"email\"]")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  workspaceId String?
+  userId      String?
+  action      String
+  resource    String
+  platform    Platform?
+  beforeJson  Json?
+  afterJson   Json?
+  ip          String?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+}
+
+model CsvImport {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  filename     String
+  status       String    @default("PENDING")
+  mappingJson  Json?
+  rowsImported Int       @default(0)
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model FxRate {
+  id           String    @id @default(cuid())
+  workspaceId  String?
+  baseCurrency String
+  quoteCurrency String
+  rate         Decimal   @db.Decimal(18, 8)
+  date         DateTime  @db.Date
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([baseCurrency, quoteCurrency, date])
+}
+
+model PlatformApiVersion {
+  id          String   @id @default(cuid())
+  platform    Platform
+  version     String
+  status      String   @default("ACTIVE")
+  effectiveAt DateTime @default(now())
+  sunsetAt    DateTime?
+  notes       String?
+
+  @@index([platform, status])
+}
+
+model EntityChange {
+  id         String   @id @default(cuid())
+  campaignId String
+  field      String
+  beforeJson Json?
+  afterJson  Json?
+  detectedAt DateTime @default(now())
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  workspaceId      String             @unique
+  plan             Plan               @default(STARTER)
+  status           SubscriptionStatus @default(TRIALING)
+  trialEndsAt      DateTime?
+  currentPeriodEnd DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
